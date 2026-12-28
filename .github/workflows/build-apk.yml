@@ -1,0 +1,95 @@
+name: SETOR 9 APK
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Criar aplicativo Android
+        run: |
+          mkdir -p android-build/app/src/main/{assets,java/com/setor9/game,res/drawable}
+          cp setor9.html android-build/app/src/main/assets/index.html
+          cd android-build
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'Setor9'
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'com.setor9.game'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'com.setor9.game'
+              minSdk 23
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+          }
+          EOF
+          python3 - <<'PY'
+          import re, base64
+          from pathlib import Path
+          html = Path('app/src/main/assets/index.html').read_text()
+          icon = re.search(r'<link rel="icon" href="data:image/png;base64,([^"]+)"', html)
+          assert icon, 'Icone PNG nao encontrado no HTML'
+          Path('app/src/main/res/drawable/icon.png').write_bytes(base64.b64decode(icon[1]))
+          PY
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="SETOR 9" android:icon="@drawable/icon" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/setor9/game/MainActivity.java <<'EOF'
+          package com.setor9.game;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.webkit.WebChromeClient;
+          import android.view.WindowManager;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              getWindow().getDecorView().setSystemUiVisibility(5894);
+              WebView web = new WebView(this);
+              web.setBackgroundColor(0xff000000);
+              web.setWebViewClient(new WebViewClient());
+              web.setWebChromeClient(new WebChromeClient());
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              setContentView(web);
+              web.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+      - name: Compilar APK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle -p android-build assembleDebug
+          cp android-build/app/build/outputs/apk/debug/app-debug.apk SETOR9.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SETOR9-APK
+          path: SETOR9.apk
